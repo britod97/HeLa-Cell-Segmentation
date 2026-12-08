@@ -23,7 +23,8 @@ def add_noise(img, level, z, sd):
     """sd: std of the clean ROI (raw units), computed once per ROI."""
     x = img.astype(np.float32) + level * sd * z
     if np.issubdtype(img.dtype, np.integer):
-        info = np.iinfo(img.dtype)
+        info = np.iinfo(img.dtype) # Range of brightness values the image can have
+        # img_max = img.max()
         x = np.clip(np.rint(x), info.min, info.max)
     return x.astype(img.dtype)
 
@@ -34,7 +35,7 @@ root_dir = Path(r"D:\GitHub Repos\HeLa_Cell_Data\EMPIAR-10094\PNGs")
 noisy_dir = Path(r"D:\GitHub Repos\HeLa_Cell_Data\EMPIAR-10094\Noisy\Tiffs")
 
 
-levels = [0, 0.25, 0.5]
+levels = [0.75]
 # levels = [1.0, 1.25, 1.5, 1.75, 2.0]
 
 

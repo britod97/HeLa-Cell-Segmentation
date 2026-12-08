@@ -16,9 +16,12 @@ import hela_utils
 import pandas as pd
 
 
+def df_contains_column(df, col):
+    return col in df.columns
+
+OVERRIDE_EXISTING_PROPS = False
 
 # For CIL50051 downsampled versions, its voxels are 18x18x60 nm
-
 SPACING = np.array([18, 18, 60])
 chunk_size = (64,64,255)
 
@@ -28,57 +31,27 @@ NUCLEUS_DIR = Path(r"D:\GitHub Repos\HeLa_Cell_Data\EMPIAR-10094\Noisy\Generated
 os.makedirs(MITO_DIR, exist_ok=True)
 os.makedirs(NUCLEUS_DIR, exist_ok=True)
 
+
+
 # ROIs = 
 ROIs = np.unique(['_'.join(ROI.split('.')[0].split('_')[:-1])
         for ROI in os.listdir(ZARR_DIR)
         if ROI.endswith('.zarr')])
 
-
-#############################################################################
-# nucleus_results = []
-# k=0
-# for ROI_name in ROIs:
-#     print(f'{k+1}/{len(ROIs)}')
-#     k+=1
-#     print(f'ROI: {ROI_name}')
-#     nucleus_lazy = da.from_zarr(f"{ZARR_DIR}/{ROI_name}_Nuclei.zarr")
-#     bbox = hela_utils.dask_bbox(nucleus_lazy, pad=2)
-#     slices = tuple(slice(lo, hi) for lo, hi in bbox)
-#     offset = np.array([s.start for s in slices])
-
-#     nucleus = nucleus_lazy[slices].compute().astype('uint8')
-    
-#     # mitochondria_path = (f'{ZARR_DIR}/{ROI_name}_Mitochondria.zarr')
-#     mitochondria_path = (f'{ZARR_DIR}/{ROI_name}_Mito.zarr')
-#     cell_path = (f'{ZARR_DIR}/{ROI_name}_Cell.zarr')
-    
-#     mito_labels = hela_utils.compute_labels(mitochondria_path,
-#                                             cell_path,
-#                                             chunk_size=chunk_size,
-#                                             SPACING=SPACING)
-    
-#     nucleus_props = hela_utils.compute_nucleus_properties(nucleus, ROI_name,
-#                                                             SPACING=SPACING,
-#                                                             offset=offset)
-
-#     mito_df = hela_utils.compute_mitochondria_properties(mito_labels,
-#                                                          SPACING=SPACING
-#                                                          )
-
-#     mito_df.to_csv(f"{MITO_DIR}/{ROI_name}_properties.csv", index=False)
-
-#     nucleus_results.append(nucleus_props)
-
-# nucleus_df = pd.DataFrame(nucleus_results)
-# nucleus_df.to_csv(f"{NUCLEUS_DIR}/nucleus_properties.csv", index=False)
+# ROIs = ["ROI_07_075",
+#         "ROI_08_075",
+#         "ROI_09_075"]
 
 
+###############################################################################
+# Initial Nucleus Properties
 
 MIN_MITOS = 3          # compute_mito_cloud_properties needs >= 3 for a 3-component PCA
 status = []
 nucleus_results = []
 
 for k, ROI_name in enumerate(ROIs, 1):
+    print("__________________")
     print(f'{k}/{len(ROIs)}  ROI: {ROI_name}')
     try:
         nucleus_lazy = da.from_zarr(f"{ZARR_DIR}/{ROI_name}_Nuclei.zarr")
@@ -90,15 +63,35 @@ for k, ROI_name in enumerate(ROIs, 1):
         offset = np.array([s.start for s in slices])
         nucleus = nucleus_lazy[slices].compute().astype('uint8')
 
+        print("Computing labels from zarr...")
         mito_labels = hela_utils.compute_labels(f'{ZARR_DIR}/{ROI_name}_Mito.zarr',
                                                 f'{ZARR_DIR}/{ROI_name}_Cell.zarr',
                                                 chunk_size=chunk_size, SPACING=SPACING)
         if not mito_labels.any():
             raise hela_utils.SegmentationFailed("empty_mito")
-
+        
+        print("Computing nucleus properties...")
         nucleus_props = hela_utils.compute_nucleus_properties(nucleus, ROI_name,
                                                               SPACING=SPACING, offset=offset)
-        mito_df = hela_utils.compute_mitochondria_properties(mito_labels, SPACING=SPACING)
+        
+        mito_path = MITO_DIR / f"{ROI_name}_properties.csv"
+        if OVERRIDE_EXISTING_PROPS  or not os.path.exists(mito_path):
+            # If we want to override or the mito df doesn't exist, compute it
+            print("Computing mitochondria df...")
+            mito_df = hela_utils.compute_mitochondria_properties(mito_labels, SPACING=SPACING)
+            save_mito_df = True
+            
+        else:
+            # If it exists, just load it
+            print("Loaded mitochondria df.")
+            mito_df = pd.read_csv(mito_path)
+            save_mito_df = False
+        
+            
+            # print("Computing mitochondria df...")
+            # mito_df = hela_utils.compute_mitochondria_properties(mito_labels, SPACING=SPACING)
+            # save_mito_df = True
+        
         if len(mito_df) < MIN_MITOS:
             raise hela_utils.SegmentationFailed(f"too_few_mitos ({len(mito_df)})")
 
@@ -110,14 +103,18 @@ for k, ROI_name in enumerate(ROIs, 1):
         if stale.exists():
             stale.unlink()
         continue
-
-    mito_df.to_csv(f"{MITO_DIR}/{ROI_name}_properties.csv", index=False)
+    
+    if save_mito_df:
+        mito_df.to_csv(f"{MITO_DIR}/{ROI_name}_properties.csv", index=False)
+        print("Computed and saved mitochondria df.")
+        
     nucleus_results.append(nucleus_props)
     status.append({"ROI": ROI_name, "status": "ok", "reason": "",
                    "n_mitos": len(mito_df)})
 
 status_df = pd.DataFrame(status)
 status_df.to_csv(f"{NUCLEUS_DIR}/segmentation_status.csv", index=False)
+print("Saved nucleus df.")
 
 ROIs_ok = status_df.loc[status_df["status"] == "ok", "ROI"].tolist()
 assert ROIs_ok, "All ROIs failed segmentation checks"
@@ -126,26 +123,42 @@ nucleus_df = pd.DataFrame(nucleus_results)
 nucleus_df.to_csv(f"{NUCLEUS_DIR}/nucleus_properties.csv", index=False)
 
 ###############################################################################
+# Mitochondria Properties:
+    # "surface_angle"
+    # "centroid_angle"
+    # "centroid_spherical_r"
+    # "centroid_cylindrical_rho"
+    # "centroid_theta_xy"
+    # "centroid_theta_xz"
+    # "centroid_theta_yz"
+    # "centroid_phi"
+      
 nucleus_df = pd.read_csv(f"{NUCLEUS_DIR}/nucleus_properties.csv")
 
 for ROI_name in ROIs_ok:
     print(ROI_name)
     df = pd.read_csv(f"{MITO_DIR}/{ROI_name}_properties.csv")
+    if OVERRIDE_EXISTING_PROPS or not df_contains_column(df, "surface_angle"):
+        print("Adding: surface_angle, centroid_angle, centroid_spherical_r, centroid_cylindrical_rho, \
+              centroid_theta_xy, centroid_theta_xz, centroid_theta_yz, centroid_phi")
+        # Append all features
+        df = hela_utils.append_angle_relative_to_nucleus_centroid(df, nucleus_df, ROI_name)
+        # print("Centroid angle done.")
+        df = hela_utils.append_angle_relative_to_nucleus_surface(df, nucleus_df, ROI_name,
+                                                                 ZARR_DIR,
+                                                                 chunk_size=chunk_size,
+                                                                 SPACING=SPACING)
+        # print("Surface angle done.")
+        df = hela_utils.append_spherical_coordinates(df, nucleus_df, ROI_name)
+        print("Spherical coordinates.")
+        
+        df.to_csv(f"{MITO_DIR}/{ROI_name}_properties.csv", index=False)
 
-    # Append all features
-    df = hela_utils.append_angle_relative_to_nucleus_centroid(df, nucleus_df, ROI_name)
-    # print("Centroid angle done.")
-    df = hela_utils.append_angle_relative_to_nucleus_surface(df, nucleus_df, ROI_name,
-                                                             ZARR_DIR,
-                                                             chunk_size=chunk_size,
-                                                             SPACING=SPACING)
-    # print("Surface angle done.")
-    df = hela_utils.append_spherical_coordinates(df, nucleus_df, ROI_name)
-    print("Spherical coordinates.")
-    
-    df.to_csv(f"{MITO_DIR}/{ROI_name}_properties.csv", index=False)
+    print("Angles done and spherical coords done.")
     
 ###############################################################################
+# Nucleus properties
+print("Mitochondria cloud properties")
 nucleus_df = pd.read_csv(f"{NUCLEUS_DIR}/nucleus_properties.csv")
 
 for idx, row in nucleus_df.iterrows():
@@ -157,11 +170,20 @@ for idx, row in nucleus_df.iterrows():
 nucleus_df.to_csv(f"{NUCLEUS_DIR}/nucleus_properties.csv", index=False)
 
 ###############################################################################
+# More mito properties
+print("PCA Distributions")
 for ROI_name in ROIs_ok:
     df = pd.read_csv(f"{MITO_DIR}/{ROI_name}_properties.csv")
+    if OVERRIDE_EXISTING_PROPS or not df_contains_column(df, "centroid_theta_v1v2"):
+        print("Adding PCA Distributions.")
+        
+        df = hela_utils.append_PCA_distribution(df, nucleus_df, ROI_name)
+        print("Global direction")
+        df = hela_utils.append_angle_relative_to_global_directions(df, nucleus_df, ROI_name)
+        
+        df.to_csv(f"{MITO_DIR}/{ROI_name}_properties.csv", index=False)
+    print("PCA Distributions done.")
     
-    df = hela_utils.append_PCA_distribution(df, nucleus_df, ROI_name)
-    print("Global direction")
-    df = hela_utils.append_angle_relative_to_global_directions(df, nucleus_df, ROI_name)
     
-    df.to_csv(f"{MITO_DIR}/{ROI_name}_properties.csv", index=False)
+    
+###############################################################################

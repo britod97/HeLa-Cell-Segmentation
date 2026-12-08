@@ -191,6 +191,6 @@ for angle in angle_types:
         fig_cb.savefig(f'{figure_dir}/colorbar.pdf', dpi=300, bbox_inches='tight', transparent=True)
         plt.close(fig_cb)
     
-        plt.savefig(f'{figure_dir}/{roi_name[:11]}_{angle}.pdf')
+        # plt.savefig(f'{figure_dir}/{roi_name[:11]}_{angle}.pdf')
 
 

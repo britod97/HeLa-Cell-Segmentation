@@ -12,17 +12,17 @@ os.chdir(workdir)
 
 import numpy as np
 import pandas as pd
-import seaborn as sns
-import matplotlib.pyplot as plt
-from skimage.measure import marching_cubes
-from mpl_toolkits.mplot3d import Axes3D
-import dask.array as da
-from tqdm import tqdm
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection
-from matplotlib import colors
-import scipy.io
-from matplotlib.markers import MarkerStyle
-from matplotlib.ticker import FormatStrFormatter
+# import seaborn as sns
+# import matplotlib.pyplot as plt
+# from skimage.measure import marching_cubes
+# from mpl_toolkits.mplot3d import Axes3D
+# import dask.array as da
+# from tqdm import tqdm
+# from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+# from matplotlib import colors
+# import scipy.io
+# from matplotlib.markers import MarkerStyle
+# from matplotlib.ticker import FormatStrFormatter
 import hela_utils
 from scipy import stats
 from sklearn.covariance import EllipticEnvelope
@@ -30,9 +30,49 @@ from sklearn.preprocessing import StandardScaler
 pd.set_option('display.max_columns', None)
 pd.set_option('display.width', None)  # don't wrap based on terminal width
 
+def circ_mean(x):
+    x = np.asarray(x, dtype=float)
+    x = x[~np.isnan(x)]
+    if x.size == 0:
+        return np.nan
+    return np.arctan2(np.mean(np.sin(x)), np.mean(np.cos(x)))
+
+def wrap_angle(d):
+    return np.arctan2(np.sin(d), np.cos(d))
+
+
+def circ_median(x):
+    x = np.asarray(x, dtype=float)
+    x = x[~np.isnan(x)]
+    if x.size == 0:
+        return np.nan
+    xs = np.sort(np.mod(x, 2 * np.pi))
+    nxt = np.roll(xs, -1)
+    nxt[-1] += 2 * np.pi                       # midpoint across the 2π wrap
+    cand = np.concatenate([xs, (xs + nxt) / 2])
+    cost = np.abs(wrap_angle(cand[:, None] - x[None, :])).mean(axis=1)
+    return wrap_angle(cand[np.argmin(cost)])
+
+
+def circ_mad(x, center=None, scale=1.4826):
+    """Circular MAD: median of |wrapped deviation| from the circular median."""
+    x = np.asarray(x, dtype=float)
+    x = x[~np.isnan(x)]
+    if x.size == 0:
+        return np.nan
+    if center is None:
+        center = circ_median(x)
+    return scale * np.median(np.abs(wrap_angle(x - center)))
+
+def frac_within_90(x, b):
+    x = np.asarray(x)
+    return np.mean(np.abs(x - np.pi/2) <= b)
 
 def compute_cell_summary(mito_df, nucleus_df):
-    """One row per ROI: nucleus features + aggregated mitochondria population features."""
+    """
+    One row per ROI: nucleus features + aggregated mitochondria population features.
+    nucleus_df should have one row per cell you want to add to the comparison.
+    """
     mito_agg = mito_df.groupby('ROI').agg(
         mito_count=('volume', 'count'),
         mito_volume_mean=('volume', 'mean'),
@@ -40,8 +80,14 @@ def compute_cell_summary(mito_df, nucleus_df):
         mito_surface_area_mean=('surface_area', 'mean'),
         mito_centroid_distance_mean=('centroid_distance', 'mean'),
         mito_surface_distance_mean=('surface_distance', 'mean'),
-        mito_centroid_angle_mean=('centroid_angle', 'mean'),
-        mito_surface_angle_mean=('surface_angle', 'mean'),
+        mito_centroid_angle_mean=('centroid_angle', circ_mean),
+        mito_surface_angle_mean=('surface_angle', circ_mean),
+        W_i10=('centroid_angle', lambda x: frac_within_90(x, np.pi/18)),
+        V_i10=('surface_angle', lambda x: frac_within_90(x, np.pi/18)),
+        W_i15=('centroid_angle', lambda x: frac_within_90(x, np.pi/12)),
+        V_i15=('surface_angle', lambda x: frac_within_90(x, np.pi/12)),
+        W_i20=('centroid_angle', lambda x: frac_within_90(x, np.pi/9)),
+        V_i20=('surface_angle', lambda x: frac_within_90(x, np.pi/9)),
     ).reset_index()
 
     nucleus_cols = ['ROI', 'volume', 'surface_area', 'anisotropy',
@@ -83,31 +129,6 @@ def flag_feature_outliers(new_summary, old_summary, feature_cols=None, z_thresh=
     Features where the old-data spread is zero or NaN (e.g. too few ROIs, or
     a constant column) are silently skipped and excluded from flagging, since
     z-scores would be undefined or infinite.
-
-    Parameters
-    ----------
-    new_summary : pd.DataFrame
-    old_summary : pd.DataFrame
-    feature_cols : list of str, optional
-    z_thresh : float, default 3
-        Absolute z-score threshold above which a feature is flagged.
-    robust : bool, default True
-        If True, use median/MAD (scaled) for center/spread. If False, use
-        mean/std.
-
-    Returns
-    -------
-    results : pd.DataFrame
-        One row per ROI in `new_summary`, with columns:
-          - 'ROI'
-          - '{col}_z' for each tested feature: the signed z-score
-          - 'n_flagged_features': count of features with |z| > z_thresh
-          - 'flagged_features': list of feature names that were flagged
-          - 'is_outlier_cell': True if n_flagged_features > 0
-    flags : pd.DataFrame
-        Boolean matrix (same index as `new_summary`), one column per tested
-        feature, True where that feature was flagged for that cell. Columns
-        with zero/NaN spread in `old_summary` are absent (not just False).
     """
     if feature_cols is None:
         feature_cols = [c for c in new_summary.columns
@@ -116,18 +137,39 @@ def flag_feature_outliers(new_summary, old_summary, feature_cols=None, z_thresh=
 
     results = new_summary[['ROI']].copy()
     flags = pd.DataFrame(index=new_summary.index)
-
+    
+    angle_cols = ['centroid_angle', 'surface_angle']
+    
     for col in feature_cols:
-        old_vals = old_summary[col].dropna()
-        if robust:
-            center = old_vals.median()
-            spread = stats.median_abs_deviation(old_vals, scale='normal')
+        if col in angle_cols:
+            old_vals = old_summary[col].dropna().to_numpy()
+            if old_vals.size < 2:
+                continue
+            if robust:
+                center = circ_median(old_vals)
+                spread = circ_mad(old_vals, center)
+            else:
+                center = circ_mean(old_vals)
+                R = np.hypot(np.mean(np.sin(old_vals)), np.mean(np.cos(old_vals)))
+                if R <= 1e-12 or R >= 1:
+                    continue
+                spread = np.sqrt(-2 * np.log(R))
+            if spread == 0 or np.isnan(spread):
+                continue
+            z = wrap_angle(new_summary[col] - center) / spread
         else:
-            center = old_vals.mean()
-            spread = old_vals.std()
-        if spread == 0 or np.isnan(spread):
-            continue
-        z = (new_summary[col] - center) / spread
+            old_vals = old_summary[col].dropna()
+            if robust:
+                center = old_vals.median()
+                spread = stats.median_abs_deviation(old_vals, scale='normal')
+            else:
+                center = old_vals.mean()
+                spread = old_vals.std()
+            if spread == 0 or np.isnan(spread):
+                continue
+            z = (new_summary[col] - center) / spread
+
+        
         results[f'{col}_z'] = z
         flags[col] = z.abs() > z_thresh
 
