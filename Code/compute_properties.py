@@ -7,7 +7,7 @@ Created on Thu Aug 27 14:28:06 2026
 
 import os
 from pathlib import Path
-workdir = Path(r"D:\GitHub Repos\HeLa-Cell-Segmentation\Code")
+workdir = Path(r"E:\HeLa\HeLa-Cell-Segmentation")
 os.chdir(workdir)
 
 import numpy as np
@@ -25,9 +25,9 @@ OVERRIDE_EXISTING_PROPS = False
 SPACING = np.array([18, 18, 60])
 chunk_size = (64,64,255)
 
-ZARR_DIR = Path(r"D:\GitHub Repos\HeLa_Cell_Data\EMPIAR-10094\Noisy\Zarr")
-MITO_DIR = Path(r"D:\GitHub Repos\HeLa_Cell_Data\EMPIAR-10094\Noisy\GeneratedData\mitochondria_props_isotropic")
-NUCLEUS_DIR = Path(r"D:\GitHub Repos\HeLa_Cell_Data\EMPIAR-10094\Noisy\GeneratedData\nucleus_props_isotropic")
+ZARR_DIR = Path(r"E:\HeLa\Data\EMPIAR-10094\Perturbations\mitochondria_scaling\zarr")
+MITO_DIR = Path(r"E:\HeLa\Data\EMPIAR-10094\Perturbations\mitochondria_scaling\mitochondria_props_isotropic")
+NUCLEUS_DIR = Path(r"E:\HeLa\Data\EMPIAR-10094\Perturbations\mitochondria_scaling\nucleus_props_isotropic")
 os.makedirs(MITO_DIR, exist_ok=True)
 os.makedirs(NUCLEUS_DIR, exist_ok=True)
 
