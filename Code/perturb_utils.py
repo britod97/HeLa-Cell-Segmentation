@@ -39,9 +39,10 @@ def _scale_instances(labels, factors, extra=2):
 
 
 def scale_mitochondria(mito_volume, cell_volume, nuc_volume, factor):
-    mitochondria_in_cell = mito_volume*cell_volume
+    """" Scale instances of mitochondria by a factor"""
+    mitochondria_in_cell = mito_volume*cell_volume  # Get the mitochondria inside the cell
     # border_ids = hela_utils.touches_border(mitochondria_in_cell)
-    lid_list = list(np.unique(mitochondria_in_cell)[1:])   # First will always be 0
+    lid_list = list(np.unique(mitochondria_in_cell)[1:])   # Mitochondria IDs
     factor_list = [factor for _ in lid_list]
     factors = dict(zip(lid_list, factor_list))
     
