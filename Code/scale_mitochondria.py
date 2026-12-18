@@ -18,6 +18,9 @@ import time
 import perturb_utils
 from tqdm import tqdm
 from scipy.io import savemat
+import shutil
+
+
 
 def ROI_name(mat_volume_filename):
     return '_'.join(mat_volume_filename.split('_')[:-1])
@@ -34,13 +37,15 @@ perturbations_dir = Path(r"E:\HeLa\Data\EMPIAR-10094\Perturbations/mitochondria-
 original_dir = Path(r"E:\HeLa\Data\EMPIAR-10094\Matlab")
 files = os.listdir(original_dir)
 
-# ROIs = np.unique([ROI_name(filename) for filename in files if filename.endswith(".mat")])
+ROIs = np.unique([ROI_name(filename) for filename in files if filename.endswith(".mat")])
 
-ROIs = ['Hela_ROI_07_30_7395_5114_161']
+# ROIs = ['Hela_ROI_07_30_7395_5114_161',
+#         'Hela_ROI_08_30_6001_6460_221',
+#         ]
 
-for factor in [1.2, 0.8]:
-    savedir_parent = perturbations_dir / f"mitochondria-scaling-{factor}"
-    savedir = savedir_parent / f"{factor}"
+for factor in [1.3, 1.2, 0.8, 0.7]:
+    savedir = perturbations_dir / f"mitochondria-scaling-{factor}"
+    # savedir = savedir_parent / f"{factor}"
     os.makedirs(savedir, exist_ok=True)
     
     for ROI in tqdm(ROIs):
@@ -66,17 +71,20 @@ for factor in [1.2, 0.8]:
         
         
         savefile = f"{ROI[:11]}_mitochondria-scaling-{factor}_Mitochondria.mat"
-        savemat(savedir/savefile, {"mitochondria":scaled})
+        savemat(savedir/savefile, {"mitochondria":scaled}, do_compression=True)
         
         t5 = time.time()
         print(f"Saved. Total time taken: {np.round(t5-t0, 2)}")
         
 
         
-        save_nuc = f"{ROI[:11]}_mitochondria-scaling-{factor}_Nuclei.mat"
-        savemat(savedir/save_nuc, {"mitochondria":nucleus})
-        save_cell = f"{ROI[:11]}_mitochondria-scaling-{factor}_Cell.mat"
-        savemat(savedir/save_cell, {"mitochondria":cell})
+        src_cell = original_dir / f"{ROI}_Cell.mat"
+        dst_cell = savedir / f"{ROI[:11]}_mitochondria-scaling-{factor}_Cell.mat"
+        shutil.copy2(src_cell, dst_cell)
+
+        src_nuc = original_dir / f"{ROI}_Nuclei.mat"
+        dst_nuc = savedir / f"{ROI[:11]}_mitochondria-scaling-{factor}_Nuclei.mat"
+        shutil.copy2(src_nuc, dst_nuc)
         
         t6 = time.time()
         print(f"Copied Cell and Nucleus. Time taken: {np.round(t6-t5, 2)}")
