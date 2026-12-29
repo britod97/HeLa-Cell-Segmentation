@@ -5,9 +5,12 @@ Created on Fri Dec 18 11:42:14 2026
 @author: adhh334
 """
 import numpy as np
+from pathlib import Path
 # import cv2
 import matplotlib.pyplot as plt
 from numpy.random import normal as z
+from tqdm import tqdm
+import hdf5storage
 
 
 def make_ellipsoid(A, B, C):
@@ -180,7 +183,7 @@ def scatter_mitochondria(nucleus_volume,
     mito_volume = np.zeros(nuc.shape, dtype=np.int32)
     n_placed = 0
 
-    for n in range(1, N_mito + 1):
+    for n in tqdm(range(1, N_mito + 1)):
         # Draw shape (keep a >= b >= c, and positive)
         a, b, c = np.sort(np.abs([z(*a_params), z(*b_params), z(*c_params)]))[::-1]
         a, b, c = max(a, 1), max(b, 1), max(c, 1)
@@ -223,12 +226,36 @@ def scatter_mitochondria(nucleus_volume,
 
 
 if __name__ == "__main__":
-    nucleus = _make_nucleus(1000,1000,300)
+    nuc_A, nuc_B, nuc_C = 1000,1000,300    
+    nucleus = _make_nucleus(nuc_A, nuc_B, nuc_C)
+    
+    N_mito=200
+    a_params=(40, 0)
+    b_params=(20, 0)
+    c_params=(15, 0)
+    mitocloud_major=1800
+    mitocloud_median=1800
+    mitocloud_minor=290
+    
     mitos = scatter_mitochondria(nucleus,
-                                 N_mito=200,
-                                 a_params=(40, 0),
-                                 b_params=(20, 0),
-                                 c_params=(15, 0),
-                                 mitocloud_major=1800,
-                                 mitocloud_median=1800,
-                                 mitocloud_minor=290)
+                                 N_mito=N_mito,
+                                 a_params=a_params,
+                                 b_params=b_params,
+                                 c_params=c_params,
+                                 mitocloud_major=mitocloud_major,
+                                 mitocloud_median=mitocloud_median,
+                                 mitocloud_minor=mitocloud_minor)
+    
+    savedir = Path(r"G:\My Drive\Academic\PhD\HeLa\synthetic")
+    ROI_name = f"Hela_{nuc_A}_{nuc_B}_{nuc_C} \
+                N-{N_mito}_a-{a_params[0]}-{a_params[1]}_b-{b_params[0]}- \
+                {b_params[1]}_c-{c_params[0]}-{c_params[1]}"
+    
+    nuc_path = savedir / f"{ROI_name}_Nucleus.mat"
+    mito_path = savedir / f"{ROI_name}_Mitochondria.mat"
+    
+    hdf5storage.savemat(str(nuc_path), {"Hela_nuclei": mitos.astype(np.uint32)},
+                        format="7.3", matlab_compatible=True, compress=True)
+    
+    hdf5storage.savemat(str(mito_path), {"Hela_mito": mitos.astype(np.uint32)},
+                        format="7.3", matlab_compatible=True, compress=True)
